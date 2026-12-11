@@ -40,6 +40,9 @@ def authenticate_user(db: Session, data: UserLogin) -> str:
         burn_password_check(data.password)
     if not user or not verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    # Checked only after the password, so suspension is not revealed to someone guessing.
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account is suspended. Contact your administrator.")
     return issue_token(user)
 
 

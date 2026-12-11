@@ -14,6 +14,7 @@ from app.routes import chat
 from app.routes import health
 from app.routes import learning
 from app.routes import recordings
+from app.routes import admin
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 access_log = logging.getLogger("uniknowledge.access")
@@ -61,6 +62,7 @@ app.include_router(courses.router)
 app.include_router(search.router)
 app.include_router(chat.router)
 app.include_router(health.router)
+app.include_router(admin.router)
 for learning_router in (learning.topics, learning.questions, learning.quizzes, learning.plans):
     app.include_router(learning_router)
 app.include_router(recordings.recordings)

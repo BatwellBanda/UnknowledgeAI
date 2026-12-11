@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const tokenKey = 'uniknowledge.session';
 let savedToken = null;
 try { savedToken = sessionStorage.getItem(tokenKey); } catch { /* Use memory-only sign-in when browser storage is unavailable. */ }
-const state = { token: savedToken, user: null, epoch: 0, documents: [], courses: [], mine: [], jobs: new Map(), pending: new Set(), requests: new Set(), view: 'library', register: false, poll: null, practice: { topics: [], questions: [], plan: null }, quiz: null, authoring: null, recording: null };
+const state = { token: savedToken, user: null, epoch: 0, documents: [], courses: [], mine: [], jobs: new Map(), pending: new Set(), requests: new Set(), view: 'library', register: false, poll: null, practice: { topics: [], questions: [], plan: null }, quiz: null, authoring: null, recording: null, admin: { users: [] }, editing: null };
 const active = (job) => job && ['queued', 'running'].includes(job.status);
 function node(tag, className = '', text = '') { const n = document.createElement(tag); n.className = className; n.textContent = text; return n; }
 function control(text, action, className = 'button secondary compact') { const b = node('button', className, text); b.type = 'button'; b.addEventListener('click', () => Promise.resolve(action()).catch((e) => { if (!e.cancelled) notify(e.message); })); return b; }
@@ -12,8 +12,8 @@ function notify(message) { $('notification').textContent = message; $('notificat
 function logout(message = '') {
   state.epoch++; state.requests.forEach((c) => c.abort()); state.requests.clear(); clearTimeout(state.poll); state.poll = null;
   try { sessionStorage.removeItem(tokenKey); } catch { /* No persistent token in this mode. */ }
-  state.token = null; state.user = null; state.documents = []; state.courses = []; state.mine = []; state.jobs.clear(); state.pending.clear(); state.practice = { topics: [], questions: [], plan: null }; state.quiz = null; state.authoring = null; closeRecording();
-  ['documents', 'courses', 'answer', 'source-content', 'mastery', 'plan-sessions', 'plan-notes', 'my-questions', 'quiz-items', 'recording-player', 'transcript', 'notes'].forEach((id) => $(id).replaceChildren());
+  state.token = null; state.user = null; state.documents = []; state.courses = []; state.mine = []; state.jobs.clear(); state.pending.clear(); state.practice = { topics: [], questions: [], plan: null }; state.quiz = null; state.authoring = null; state.admin = { users: [] }; state.editing = null; $('nav-admin').hidden = true; closeRecording();
+  ['documents', 'courses', 'answer', 'source-content', 'mastery', 'plan-sessions', 'plan-notes', 'my-questions', 'quiz-items', 'recording-player', 'transcript', 'notes', 'admin-overview', 'admin-users', 'insights'].forEach((id) => $(id).replaceChildren());
   document.querySelectorAll('dialog[open]').forEach((d) => d.close()); $('question-form').reset(); $('upload-form').reset(); $('workspace').hidden = true; $('auth-screen').hidden = false;
   error('auth-error', message); $('auth-form').reset(); $('email').focus();
 }
@@ -51,10 +51,11 @@ async function busy(button, task, errorId) {
 }
 function navigate(view) {
   if (!state.user) return; state.view = view;
-  ['library', 'courses', 'assistant', 'practice'].forEach((key) => { $(`${key}-view`).hidden = key !== view; });
+  ['library', 'courses', 'assistant', 'practice', 'admin'].forEach((key) => { $(`${key}-view`).hidden = key !== view; });
   document.querySelectorAll('[data-view]').forEach((b) => { const selected = b.dataset.view === view; b.classList.toggle('active', selected); if (selected) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  $('breadcrumb').textContent = `Workspace / ${ { library: 'My materials', courses: 'Courses', assistant: 'Search & answers', practice: 'Practice & plan' }[view] }`;
+  $('breadcrumb').textContent = `Workspace / ${ { library: 'My materials', courses: 'Courses', assistant: 'Search & answers', practice: 'Practice & plan', admin: 'Administration' }[view] }`;
   if (view === 'practice') loadPractice().catch((e) => { if (!e.cancelled) error('practice-error', e.message); });
+  if (view === 'admin') loadAdmin().catch((e) => { if (!e.cancelled) error('admin-error', e.message); });
 }
 function courseOptions() {
   for (const [id, label] of [['library-filter', 'All materials'], ['question-course', 'All my materials'], ['upload-course', 'Personal material']]) {
@@ -83,7 +84,7 @@ function renderCourses() {
     card.append(top, node('p', 'card-meta', course.code), node('h3', '', course.title)); if (course.description) card.append(node('p', 'small muted', course.description));
     if (course.join_code) card.append(node('span', 'join-code', `Join code · ${course.join_code}`));
     const actions = node('div', 'card-actions');
-    if (course.join_code) actions.append(control('Students', () => openRoster(course)), control('New code', async () => {
+    if (course.join_code) actions.append(control('Class insights', () => openInsights(course)), control('Students', () => openRoster(course)), control('Edit', () => openCourseEdit(course), 'text-button'), control('New code', async () => {
       if (!window.confirm('Issue a new join code? The current code will stop working; enrolled students keep access.')) return;
       await api(`/courses/${course.id}/join-code`, { method: 'POST' }); await loadCourses(); notify('A new join code is ready.');
     }, 'text-button'));
@@ -228,7 +229,7 @@ function openUpload() { error('upload-error'); $('upload-dialog').showModal(); }
 function updateSharing() { const course = state.mine.find((c) => c.id === $('upload-course').value); const allowed = course?.instructor_id === state.user?.id && ['LECTURER', 'ADMIN'].includes(state.user?.role); $('share-label').hidden = !allowed; if (!allowed) $('share-material').checked = false; }
 async function enterWorkspace(user) {
   state.user = user; $('profile-name').textContent = user.full_name; $('profile-role').textContent = user.role.toLowerCase(); $('avatar').textContent = user.full_name.split(/\s+/).slice(0, 2).map((n) => n[0]).join('').toUpperCase();
-  $('auth-screen').hidden = true; $('workspace').hidden = false; $('course-create').hidden = !['LECTURER', 'ADMIN'].includes(user.role); navigate('library');
+  $('auth-screen').hidden = true; $('workspace').hidden = false; $('course-create').hidden = !['LECTURER', 'ADMIN'].includes(user.role); $('nav-admin').hidden = user.role !== 'ADMIN'; navigate('library');
   try { await loadMine(); await Promise.all([loadDocuments(), loadCourses()]); }
   catch (e) { if (!e.cancelled) { error('library-error', e.message); error('courses-error', e.message); } }
 }
@@ -585,4 +586,126 @@ $('author-form').addEventListener('submit', (event) => { event.preventDefault();
   await api('/questions', { method: 'POST', body: JSON.stringify({ topic_id: $('author-topic').value, chunk_id: source.chunk_id, source_quote: $('author-quote').value, stem: $('author-stem').value, options: filled.map((o) => o.text), correct_index: correctIndex, explanation: $('author-explanation').value }) });
   $('author-dialog').close(); notify('Question saved. It will appear in your quizzes for this course.');
 }, 'author-error'); });
+const roleLabel = { STUDENT: 'Student', LECTURER: 'Lecturer', ADMIN: 'Admin' };
+const percent = (value) => `${Math.round(value * 100)}%`;
+function stat(label, value, detail = '') { const tile = node('div', 'stat'); tile.append(node('span', 'stat-label', label), node('strong', 'stat-value', String(value))); if (detail) tile.append(node('span', 'stat-detail', detail)); return tile; }
+function sizeLabel(bytes) { const units = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; } return `${bytes.toFixed(i ? 1 : 0)} ${units[i]}`; }
+function waitLabel(seconds) { return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`; }
+function bar(share, className = '') { const track = node('span', 'bar-track'); const fill = node('span', `bar-fill ${className}`); fill.style.width = `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`; track.setAttribute('aria-hidden', 'true'); track.append(fill); return track; }
+async function openCourseEdit(course) {
+  state.editing = course; error('course-edit-error'); $('course-edit-title').textContent = `Edit ${course.code}`;
+  $('edit-course-title').value = course.title; $('edit-course-description').value = course.description || '';
+  const admin = state.user.role === 'ADMIN'; $('edit-instructor-label').hidden = !admin; $('edit-course-instructor').replaceChildren();
+  $('course-edit-dialog').showModal();
+  if (!admin) return;
+  try {
+    const staff = (await Promise.all(['LECTURER', 'ADMIN'].map((role) => api(`/admin/users?role=${role}&active=true&limit=100`)))).flat();
+    if (!staff.some((u) => u.id === course.instructor_id)) staff.unshift({ id: course.instructor_id, full_name: 'Current instructor', email: '', role: '' });
+    staff.forEach((u) => $('edit-course-instructor').append(new Option(u.email ? `${u.full_name} · ${u.email} (${roleLabel[u.role]})` : u.full_name, u.id)));
+    $('edit-course-instructor').value = course.instructor_id;
+  } catch (e) { if (!e.cancelled) error('course-edit-error', e.message); }
+}
+async function openInsights(course) {
+  $('insights-title').textContent = `${course.code} · How the class is doing`; $('insights-note').textContent = ''; error('insights-error');
+  const root = $('insights'); root.replaceChildren(node('p', 'muted', 'Loading class results…')); if (!$('insights-dialog').open) $('insights-dialog').showModal();
+  try {
+    const data = await api(`/courses/${course.id}/insights`); root.replaceChildren();
+    $('insights-note').textContent = `Built from published practice questions answered by currently enrolled students. Results appear once at least ${data.min_group_size} students have answered, and no student is identified.`;
+    const m = data.materials; const tiles = node('div', 'stat-grid');
+    tiles.append(stat('Enrolled', data.enrolled_students, 'students'), stat('Practising', data.practising_students, 'have answered a published question'),
+      stat('Published materials', m.published, `${m.searchable} searchable · ${m.not_ready} not ready · ${m.failed} failed`));
+    root.append(tiles);
+    const topics = node('section', 'insight-section'); topics.append(node('h3', '', 'Topics'));
+    if (!data.topics.length) topics.append(node('p', 'muted', 'Add topics in Practice & plan, then publish questions for each topic.'));
+    data.topics.forEach((t) => {
+      const row = node('article', 'insight-row'); const head = node('div', 'insight-head'); head.append(node('strong', '', t.name), node('span', 'small muted', `${t.published_questions} published question${t.published_questions === 1 ? '' : 's'} · ${t.students} student${t.students === 1 ? '' : 's'} · ${t.answers} answer${t.answers === 1 ? '' : 's'}`)); row.append(head);
+      if (!t.published_questions) row.append(node('p', 'small muted', 'No published questions yet, so there is nothing to measure.'));
+      else if (!t.reported) row.append(node('p', 'small muted', `Results are hidden until at least ${data.min_group_size} students have answered.`));
+      else {
+        const levels = node('div', 'level-bar'); const total = Object.values(t.levels).reduce((a, b) => a + b, 0) || 1;
+        ['weak', 'developing', 'strong', 'not_enough_evidence'].forEach((key) => { if (t.levels[key]) { const part = node('span', `level-part level-${key}`); part.style.width = `${(t.levels[key] / total) * 100}%`; levels.append(part); } });
+        levels.setAttribute('aria-hidden', 'true');
+        row.append(node('p', 'small', `${percent(t.correct_rate)} of answers correct`), levels,
+          node('p', 'small muted', ['weak', 'developing', 'strong', 'not_enough_evidence'].map((key) => `${t.levels[key]} ${levelLabel[key].toLowerCase()}`).join(' · ')));
+      }
+      topics.append(row);
+    });
+    const questions = node('section', 'insight-section'); questions.append(node('h3', '', 'Published questions'));
+    if (!data.questions.length) questions.append(node('p', 'muted', 'No questions are published to this class yet.'));
+    data.questions.forEach((q) => {
+      const row = node('article', 'insight-row'); row.append(node('p', 'card-meta', q.topic_name), node('strong', 'insight-stem', q.stem));
+      if (!q.reported) row.append(node('p', 'small muted', `${q.students} student${q.students === 1 ? '' : 's'} answered this version · results hidden until at least ${data.min_group_size} have.`));
+      else {
+        row.append(node('p', 'small', `${percent(q.correct_rate)} correct · ${q.answers} answer${q.answers === 1 ? '' : 's'} from ${q.students} students${q.skipped ? ` · ${q.skipped} skipped` : ''}`));
+        const list = node('ul', 'option-stats');
+        q.options.forEach((text, i) => {
+          const item = node('li', i === q.correct_index ? 'correct' : ''); const label = node('span', 'option-text', text); const count = q.option_counts[i];
+          item.append(label, bar(q.answers ? count / q.answers : 0, i === q.correct_index ? 'good' : ''), node('span', 'option-count', `${count}${i === q.correct_index ? ' · correct answer' : ''}`)); list.append(item);
+        });
+        row.append(list);
+      }
+      if (q.earlier_version_answers) row.append(node('p', 'small muted', `${q.earlier_version_answers} earlier answer${q.earlier_version_answers === 1 ? ' was' : 's were'} given before this question was last edited and ${q.earlier_version_answers === 1 ? 'is' : 'are'} counted in the topic only.`));
+      questions.append(row);
+    });
+    root.append(topics, questions);
+  } catch (e) { if (!e.cancelled) { root.replaceChildren(); error('insights-error', e.message); } }
+}
+async function loadAdmin() { error('admin-error'); await Promise.all([loadOverview(), loadUsers()]); }
+async function loadOverview() {
+  const o = await api('/admin/overview'); const root = $('admin-overview'); root.replaceChildren();
+  const roles = ['STUDENT', 'LECTURER', 'ADMIN'].map((r) => `${o.accounts.by_role[r] || 0} ${roleLabel[r].toLowerCase()}${(o.accounts.by_role[r] || 0) === 1 ? '' : 's'}`).join(' · ');
+  const statuses = Object.entries(o.materials.by_status).sort().map(([k, v]) => `${v} ${k}`).join(' · ') || 'none yet';
+  const p = o.processing;
+  root.append(stat('Accounts', o.accounts.total, `${roles}${o.accounts.suspended ? ` · ${o.accounts.suspended} suspended` : ''}`), stat('Courses', o.courses, `${o.enrolments} enrolments`),
+    stat('Materials', o.materials.total, `${o.materials.published} published · ${o.materials.recordings} recordings · ${sizeLabel(o.materials.storage_bytes)}`), stat('Searchable', o.materials.by_status.embedded || 0, `materials by status: ${statuses}`),
+    stat('Processing queue', p.queued + p.running, `${p.queued} waiting · ${p.running} running · ${p.failed_last_7_days} failed in 7 days${p.queued ? ` · oldest waiting ${waitLabel(p.oldest_queued_wait_seconds)}` : ''}`));
+  if (p.queued && p.oldest_queued_wait_seconds > 600 && !p.running) root.append(node('p', 'error wide-stat', 'Jobs have waited over 10 minutes with none running. Check that the processing worker is started (python -m app.worker).'));
+}
+function userQuery(offset) {
+  const params = new URLSearchParams({ limit: '50', offset: String(offset) });
+  if ($('user-query').value.trim()) params.set('q', $('user-query').value.trim()); if ($('user-role').value) params.set('role', $('user-role').value); if ($('user-active').value) params.set('active', $('user-active').value);
+  return `/admin/users?${params}`;
+}
+async function loadUsers(append = false) {
+  const users = await api(userQuery(append ? state.admin.users.length : 0));
+  state.admin.users = append ? state.admin.users.concat(users) : users; $('load-users').hidden = users.length < 50; renderUsers();
+}
+function renderUsers() {
+  const root = $('admin-users'); root.replaceChildren();
+  if (!state.admin.users.length) { root.append(node('p', 'muted', 'No accounts match this search.')); return; }
+  state.admin.users.forEach((u) => {
+    const row = node('div', `user-row${u.is_active ? '' : ' suspended'}`); const who = node('div', 'user-who'); const self = u.id === state.user.id;
+    who.append(node('strong', '', u.full_name + (self ? ' (you)' : '')), node('p', 'muted', u.email), node('p', 'small muted', u.created_at ? `Joined ${new Date(u.created_at).toLocaleDateString()}` : ''));
+    const status = node('span', `badge ${u.is_active ? '' : 'failed'}`, u.is_active ? 'Active' : `Suspended${u.suspended_at ? ` ${new Date(u.suspended_at).toLocaleDateString()}` : ''}`);
+    const role = node('select'); role.setAttribute('aria-label', `Role for ${u.full_name}`); ['STUDENT', 'LECTURER', 'ADMIN'].forEach((r) => role.append(new Option(roleLabel[r], r))); role.value = u.role; role.disabled = self;
+    role.addEventListener('change', async () => {
+      const next = role.value;
+      if (!window.confirm(`Change ${u.full_name}'s role to ${roleLabel[next]}?${next === 'ADMIN' ? ' Admins can manage every course and every account.' : ''}`)) { role.value = u.role; return; }
+      role.disabled = true;
+      try { const updated = await api(`/users/${u.id}/role`, { method: 'PATCH', body: JSON.stringify({ role: next }) }); u.role = updated.role; notify(`${u.full_name} is now ${roleLabel[u.role].toLowerCase()}.`); loadOverview().catch(() => {}); }
+      catch (e) { role.value = u.role; if (!e.cancelled) notify(e.message); } finally { role.disabled = false; }
+    });
+    const actions = node('div', 'user-actions'); actions.append(role, status);
+    if (!self) actions.append(control(u.is_active ? 'Suspend' : 'Restore', async () => {
+      if (u.is_active && !window.confirm(`Suspend ${u.full_name}? They are signed out everywhere and cannot sign in until restored. Their data is kept.`)) return;
+      const updated = await api(`/admin/users/${u.id}/status`, { method: 'PATCH', body: JSON.stringify({ active: !u.is_active }) });
+      Object.assign(u, updated); renderUsers(); notify(u.is_active ? `${u.full_name} can sign in again.` : `${u.full_name} is suspended.`); loadOverview().catch(() => {});
+    }, u.is_active ? 'text-button danger' : 'button secondary compact'));
+    row.append(who, actions); root.append(row);
+  });
+}
+$('refresh-admin').addEventListener('click', () => busy($('refresh-admin'), loadAdmin, 'admin-error'));
+$('user-search').addEventListener('submit', (event) => { event.preventDefault(); busy($('user-search-submit'), () => loadUsers(), 'admin-error'); });
+$('load-users').addEventListener('click', () => busy($('load-users'), () => loadUsers(true), 'admin-error'));
+$('course-edit-form').addEventListener('submit', (event) => { event.preventDefault(); busy($('course-edit-submit'), async () => {
+  const course = state.editing; if (!course) return;
+  const body = { title: $('edit-course-title').value.trim(), description: $('edit-course-description').value.trim() || null };
+  const instructor = $('edit-course-instructor').value;
+  if (state.user.role === 'ADMIN' && instructor && instructor !== course.instructor_id) {
+    if (!window.confirm('Hand this course to the selected instructor? They will manage its roster, join code, topics and publishing.')) return;
+    body.instructor_id = instructor;
+  }
+  await api(`/courses/${course.id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  $('course-edit-dialog').close(); await loadMine(); await loadCourses(); notify('Course details saved.');
+}, 'course-edit-error'); });
 if (state.token) api('/users/me').then(enterWorkspace).catch((e) => { if (!e.cancelled) logout(e.message); });

@@ -74,8 +74,8 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
         raise credentials_exception
 
     user = db.query(User).filter(User.id == user_id).first()
-    # Logout and password changes bump token_version, revoking every earlier token.
-    if user is None or version != (user.token_version or 0):
+    # Logout, password changes and suspension bump token_version, revoking every earlier token.
+    if user is None or not user.is_active or version != (user.token_version or 0):
         raise credentials_exception
     return user
 

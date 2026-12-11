@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models.course import Course, Enrollment, new_join_code
 from app.models.user import User
-from app.schemas.course import CourseCreate
+from app.schemas.course import CourseCreate, CourseUpdate
 
 
 def accessible_course_ids(user_id):
@@ -54,6 +54,29 @@ def require_management(db: Session, course_id, user: User) -> Course:
     course = get_course(db, course_id)
     if not can_manage(course, user):
         raise HTTPException(status_code=403, detail="Only the course instructor can manage this course")
+    return course
+
+
+def update_course(db: Session, course_id, data: CourseUpdate, user: User) -> Course:
+    course = require_management(db, course_id, user)
+    changes = data.model_dump(exclude_unset=True)
+    if "title" in changes:
+        if not changes["title"]:
+            raise HTTPException(status_code=422, detail="A course needs a title")
+        course.title = changes["title"]
+    if "description" in changes:
+        course.description = changes["description"] or None
+    if changes.get("instructor_id") is not None and changes["instructor_id"] != course.instructor_id:
+        if user.role.name != "ADMIN":
+            raise HTTPException(status_code=403, detail="Only an admin can hand a course to another instructor")
+        instructor = db.get(User, changes["instructor_id"])
+        if instructor is None or not instructor.is_active or instructor.role.name not in {"LECTURER", "ADMIN"}:
+            raise HTTPException(status_code=400, detail="The new instructor must be an active lecturer or admin")
+        # Instructors reach their course as its instructor, not as an enrolled student.
+        db.query(Enrollment).filter(Enrollment.course_id == course.id, Enrollment.user_id == instructor.id).delete()
+        course.instructor_id = instructor.id
+    db.commit()
+    db.refresh(course)
     return course
 
 

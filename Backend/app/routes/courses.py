@@ -6,9 +6,10 @@ from app.core.security import get_current_user, require_role
 from app.models.course import Course
 from app.models.user import User
 from app.schemas.course import (
-    CourseCreate, CourseResponse, EnrollmentResponse, EnrollRequest, RosterEntry,
+    CourseCreate, CourseResponse, CourseUpdate, EnrollmentResponse, EnrollRequest, RosterEntry,
 )
-from app.services import course_service
+from app.schemas.insights import CourseInsights
+from app.services import course_service, insights_service
 from database.connection import get_db
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
@@ -42,6 +43,16 @@ def list_courses(
 @router.get("/{course_id}", response_model=CourseResponse)
 def detail(course_id: uuid.UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return course_view(course_service.get_course(db, course_id), current_user)
+
+
+@router.patch("/{course_id}", response_model=CourseResponse)
+def update(course_id: uuid.UUID, data: CourseUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return course_view(course_service.update_course(db, course_id, data, current_user), current_user)
+
+
+@router.get("/{course_id}/insights", response_model=CourseInsights)
+def insights(course_id: uuid.UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return insights_service.course_insights(db, course_id, current_user)
 
 
 @router.post("/{course_id}/join-code", response_model=CourseResponse)

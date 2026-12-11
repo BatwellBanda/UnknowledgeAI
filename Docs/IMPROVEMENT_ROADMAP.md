@@ -207,7 +207,23 @@ Limits:
 - Not yet done: speaker labels, linking slides to recording moments, and offline capture.
 - Recording consent and access requirements must be confirmed with the institution.
 
-Remaining in milestone 6: reduced lecturer/admin features, offline capture of notes (separate from server AI availability), and delivery evidence. Delivery covers automated checks, deployment instructions, backup/restore, a demo dataset and a failure-case demonstration.
+Milestone 6 batch 2, 11 December 2026: reduced lecturer and admin features (see the [backend README](../Backend/README.md#lecturer-and-admin-tools)).
+- **Course management:** instructors and admins edit a course's title and description. Admins can hand a course to another active lecturer or admin, which closes the instructor-reassignment gap noted in the course policy above.
+- **Class insights:** for the instructor, built only from answers to currently published questions by currently enrolled students. They show per-topic correct rates and counts of weak, developing and strong students (using the existing mastery formula), plus per-question option counts for distractor review, and published-material readiness. Groups smaller than `INSIGHTS_MIN_GROUP_SIZE` (default 3) show counts only, and no student is named. Answers to an earlier version of an edited question are kept out of the item analysis.
+- **Admin accounts:** search and filter accounts, and change roles in the app. Admins can suspend and restore accounts. Suspension revokes sessions and playback links and blocks sign-in, and the account's data is kept. Admins cannot suspend themselves. Someone who still teaches a course cannot be demoted to student.
+- **Admin overview:** account, course, material, storage and processing-queue counts, with no filenames or content. It warns when jobs wait with no worker running.
+
+Evidence:
+- **Regression tests:** all 200 pass, 13 of them new. They cover access for every role, literal search (LIKE wildcards escaped), suspension (revocation, sign-in refusal shown only after a correct password, restore, self-protection), the demotion guard, and overview counts with no filenames. Course tests cover edit validation and reassignment rules. Insights tests cover the small-group threshold, exclusion of private-question answers, removed students, unpublished and edited questions, recency-weighted level counts, and checks that no student names, emails or IDs appear.
+- **PostgreSQL:** `tests/verify_administration_postgres.py` passes in a rolled-back schema. A legacy account added before migration `b6e4f2a9c815` stays active; the user model matches the migrated schema; an API loop runs search, suspension, overview, course edit and reassignment, and insights; downgrade and re-upgrade succeed. The five earlier PostgreSQL verifiers still pass with the new migration in the chain.
+- **Browser:** headless Microsoft Edge against an isolated, since-dropped schema. The admin reviews the overview, searches for and suspends a student (who then sees a clear sign-in message), restores them, and edits and opens a course's insights. The lecturer sees insights and the edit dialog without reassignment. The student sees neither. This check found two problems, both fixed: the phone navigation overflowed with a fifth item (it now wraps), and the option bars did not line up. At 390 px there is no overflow and there were no page errors.
+- **Deployment:** migrations `f5c8a2d91b37`, `a3d9e6f1c204` and `b6e4f2a9c815` have not been applied to the development database.
+
+Limits:
+- The minimum group size is a basic safeguard, not a formal privacy guarantee: comparing results before and after one answer can still reveal it. Reporting rules should be confirmed with the institution.
+- Not yet done: admin password resets (operators still use `scripts/create_user.py`), course archiving and topic deletion.
+
+Remaining in milestone 6: offline capture of notes (separate from server AI availability), and delivery evidence. Delivery covers automated checks, deployment instructions, backup/restore, a demo dataset and a failure-case demonstration.
 
 This batch supports the existing architecture. A backend rewrite is not justified by the reviewed code.
 

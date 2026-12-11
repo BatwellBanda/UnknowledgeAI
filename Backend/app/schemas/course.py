@@ -53,3 +53,15 @@ class RosterEntry(BaseModel):
     full_name: str
     email: str
     enrolled_at: datetime
+
+
+class CourseUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    # Admins only: hand the course to another lecturer or admin.
+    instructor_id: uuid.UUID | None = None
+
+    @field_validator("title", "description", mode="before")
+    @classmethod
+    def strip(cls, value):
+        return value.strip() if isinstance(value, str) else value

@@ -2,6 +2,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.security import get_current_user, require_role
+from app.models.course import Course
 from app.models.role import Role
 from app.models.user import User
 from app.schemas.user import RoleChange, UserResponse
@@ -30,6 +31,8 @@ def change_role(
     role = db.query(Role).filter(Role.name == data.role).first()
     if user is None or role is None:
         raise HTTPException(status_code=404, detail="User not found")
+    if role.name == "STUDENT" and db.query(Course.id).filter(Course.instructor_id == user.id).first():
+        raise HTTPException(status_code=409, detail="This user teaches a course. Hand their courses to another instructor first.")
     user.role_id = role.id
     db.commit()
     db.refresh(user)

@@ -145,7 +145,7 @@ cd C:\Dev\UniKnowledgeAI\Backend
 
 Tests use Python's unittest runner and HTTPX's ASGI transport. They set a test signing secret and database URL before importing the app and create fresh in-memory SQLite tables for each API case. They do not connect to the development PostgreSQL database, modify uploaded files, or download an embedding model.
 
-Coverage includes registration restrictions, validation, login, existing hashes, password byte limits, token validation, database role checks, profiles, course creation/enrolment, publishing, student privacy, revocation, upload failure cleanup, pagination, practice questions, quizzes, mastery, study planning, recordings, captions, transcripts, playback links and notes. Vector retrieval, broader extraction quality, and model generation need separate integration checks.
+Coverage includes registration restrictions, validation, login, existing hashes, password byte limits, token validation, database role checks, profiles, course creation/enrolment, publishing, student privacy, revocation, upload failure cleanup, pagination, practice questions, quizzes, mastery, study planning, recordings, captions, transcripts, playback links and notes, course editing and reassignment, class insights, account suspension and the admin overview. Vector retrieval, broader extraction quality, and model generation need separate integration checks.
 
 The opt-in PostgreSQL migration check uses the configured database but creates a fresh schema and rolls its entire transaction back:
 
@@ -422,6 +422,44 @@ To measure transcription quality, put a checked reference transcript beside each
 
 It reports word error rate (substitutions, deletions and insertions) and the real-time factor on this machine. This scores transcription alone, separately from notes and answers. Pilot it on real, noisy lecture audio before relying on automatic transcripts.
 
+## Lecturer and admin tools
+
+Run `python -m alembic upgrade head` first: migration `b6e4f2a9c815` adds account suspension. Existing accounts stay active.
+
+**Lecturers** (the course instructor, or any admin) can use these from the course card in **Courses**:
+
+- **Edit:** changes the course title and description. The course code stays fixed.
+- **Class insights:** shows enrolment, how many students are practising, and how many published materials are searchable, not ready or failed. For each topic it shows the share of correct answers and how many students are weak, developing, strong or without enough evidence. For each published question it shows how many students chose each option.
+
+Class insights follow these privacy rules:
+
+- **Published questions only:** they use only answers to questions currently published to the class, from students currently enrolled. Students' practice on their own private questions is never included, so a student's own Practice view can show a different level.
+- **Minimum group size:** a topic or question shows results only after at least `INSIGHTS_MIN_GROUP_SIZE` students (default 3) have answered. Below that, only counts are shown. No response names or identifies a student.
+- **Edited questions:** answers to an earlier wording or option set count towards the topic, not the item analysis.
+- **Not a strong guarantee:** the minimum group size is a basic safeguard. Someone comparing results before and after one student answers could still infer that student's answer. Confirm reporting rules with the institution.
+
+**Admins** get an **Administration** view:
+
+- **Overview:** accounts by role, courses, enrolments, materials by status, storage, and the processing queue. It warns when jobs are waiting but no worker is running. It shows counts only, never filenames or content.
+- **Accounts:** search accounts by name or email, filter by role or status, and change roles.
+- **Suspension:** suspending an account revokes its sessions and playback links and blocks sign-in. Its data, enrolments and results are kept, and the account can be restored. The suspension message appears only after a correct password, so a wrong guess still looks like any failed sign-in.
+- **Safeguards:** admins cannot suspend themselves or change their own role. A user who teaches a course cannot be made a student until the admin hands their courses to another active lecturer or admin, using the course's **Edit** dialog.
+- **After reassignment:** the new instructor manages the roster, join code, topics and publishing. Materials stay owned by whoever uploaded them.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `PATCH /courses/{id}` | Edit title/description (instructor or admin); `instructor_id` (admin only) |
+| `GET /courses/{id}/insights` | Class insights (instructor or admin) |
+| `GET /admin/users?q=&role=&active=&offset=&limit=` | Search accounts (admin) |
+| `PATCH /admin/users/{id}/status` | `{"active": false}` suspends, `true` restores (admin) |
+| `GET /admin/overview` | Platform counts (admin) |
+
+Verify on PostgreSQL in a rolled-back schema:
+
+```powershell
+.\venv\Scripts\python.exe tests/verify_administration_postgres.py
+```
+
 ## Current limits
 
 For repeatable measured retrieval, run `venv\Scripts\python.exe scripts/evaluate_retrieval.py` from `Backend`. See [the evaluation guide](../Docs/RETRIEVAL_EVALUATION.md) for metrics, the initial synthetic development baseline, and preparing separate real-course development/held-out sets. Reports are saved under ignored `tmp/evaluation/` and the temporary database schema is rolled back.
@@ -451,7 +489,7 @@ Public registration only creates students. From `Backend`, create or promote pri
 .\venv\Scripts\python.exe -m scripts.create_user --email lecturer@example.ac --name "Lecturer Name" --role LECTURER
 ```
 
-The password is entered at a prompt, never on the command line. For an existing email, the command changes the role and signs the account out everywhere. After that, an admin can change roles through `PATCH /users/{id}/role`.
+The password is entered at a prompt, never on the command line. For an existing email, the command changes the role and signs the account out everywhere. After that, an admin can change roles and suspend or restore accounts in the **Administration** view (see [Lecturer and admin tools](#lecturer-and-admin-tools)).
 
 ### Deploying
 

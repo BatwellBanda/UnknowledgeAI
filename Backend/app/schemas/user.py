@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -63,3 +64,15 @@ class UserResponse(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class AccountStatusChange(BaseModel):
+    active: bool
+
+
+class AdminUserResponse(UserResponse):
+    # Stored addresses are listed as they are, so one legacy address cannot break the whole list.
+    email: str
+    is_active: bool
+    suspended_at: datetime | None
+    created_at: datetime | None

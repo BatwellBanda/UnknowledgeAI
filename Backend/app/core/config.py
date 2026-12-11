@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # A Whisper language name such as "english"; empty lets the model detect the language.
     TRANSCRIPTION_LANGUAGE: str = Field(default="english", max_length=40)
     MEDIA_LINK_MINUTES: int = Field(default=120, ge=5, le=24 * 60)
+    # Class insights withhold rates for groups smaller than this, so one student cannot be singled out.
+    INSIGHTS_MIN_GROUP_SIZE: int = Field(default=3, ge=1, le=100)
 
     RATE_LIMIT_ENABLED: bool = True
     # Only enable when a trusted reverse proxy sets X-Forwarded-For; otherwise clients can spoof it.

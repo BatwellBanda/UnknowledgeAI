@@ -311,7 +311,7 @@ def media_file(db: Session, document_id, token: str):
     except (jwt.PyJWTError, ValueError, TypeError, KeyError):
         raise denied
     # Signing out (or a password change) revokes playback links too.
-    if user is None or payload.get("ver", 0) != (user.token_version or 0):
+    if user is None or not user.is_active or payload.get("ver", 0) != (user.token_version or 0):
         raise denied
     # Access is checked again on every request, so removal from a course stops playback.
     document = readable_recording(db, document_id, user)
